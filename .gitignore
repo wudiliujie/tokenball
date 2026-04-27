@@ -1,0 +1,22 @@
+# Build artifacts
+bin/
+client/build/
+client/out/
+
+# IDE / editor
+.vs/
+*.user
+CMakeUserPresets.json
+*.swp
+
+# Local-only Claude Code config (per-user permission allowlist)
+.claude/settings.local.json
+
+# Logs / temp
+*.log
+*.bak
+*.tmp
+
+# OS
+.DS_Store
+Thumbs.db

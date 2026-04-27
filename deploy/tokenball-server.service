@@ -1,0 +1,27 @@
+[Unit]
+Description=TokenBall server: scan Claude Code JSONL usage and serve HTTP API
+Documentation=https://github.com/anthropics/claude-code
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/opt/tokenball
+ExecStart=/opt/tokenball/tokenball-server --config /opt/tokenball/config/config.yaml
+Restart=on-failure
+RestartSec=5
+
+# Logging: send stdout/stderr to journald (use `journalctl -u tokenball-server`)
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=tokenball-server
+
+# Modest hardening; keep User=root because data dir is /root/.claude/projects.
+# If you ever move the data dir under a non-root home, switch User= accordingly
+# and tighten these (NoNewPrivileges, ProtectSystem=strict, etc.).
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

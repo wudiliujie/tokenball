@@ -1,0 +1,13 @@
+data_dir: /root/.claude/projects
+listen_addr: 0.0.0.0:8787
+scan_interval_sec: 60
+pricing_path: config/pricing.yaml
+log_level: info
+timezone: Asia/Shanghai
+# auth_token: when non-empty, all /api/* routes require
+# `X-TokenBall-Auth: <token>`. /health and /metrics always bypass auth.
+# Override via TOKENBALL_AUTH_TOKEN.
+auth_token: ""
+# cold_start_days: keep aggregated buckets for the last N days (incl. today).
+# 0 disables history (today only). Override via TOKENBALL_COLD_START_DAYS.
+cold_start_days: 7

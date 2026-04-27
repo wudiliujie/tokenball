@@ -1,0 +1,10 @@
+# Keep the build context small + reproducible. Anything below is irrelevant
+# to the binary build.
+bin/
+docs/
+client/
+deploy/README.md
+*.md
+.git/
+.gitignore
+.claude/

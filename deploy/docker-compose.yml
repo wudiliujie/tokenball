@@ -1,0 +1,28 @@
+services:
+  tokenball-server:
+    image: tokenball-server:0.2.0
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: tokenball-server
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    volumes:
+      # Mount the host's Claude Code data dir read-only. Override on the left
+      # if your data lives somewhere other than /root/.claude.
+      - /root/.claude:/data/.claude:ro
+      # Optional: mount your own config + pricing on top of the image defaults.
+      # The repo's deploy/ already has them; uncomment if you tweak locally.
+      # - ./config:/etc/tokenball:ro
+    environment:
+      # Container can't read the host's ~/.claude path, so point at the mount.
+      - TOKENBALL_DATA_DIR=/data/.claude/projects
+      - TOKENBALL_LISTEN_ADDR=0.0.0.0:8787
+      - TOKENBALL_TZ=Asia/Shanghai
+    healthcheck:
+      # distroless has no shell/curl. Invoke the binary's own probe instead.
+      test: ["CMD", "/tokenball-server", "--health-check", "--health-url", "http://127.0.0.1:8787/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

@@ -1,0 +1,38 @@
+# TokenBall 价格表
+# 单位：USD / 1M tokens
+# 数据源：LiteLLM model_prices_and_context_window.json（ccusage 同源）
+#
+# 计价规则：
+#   cache_creation_input_tokens = input_per_mtok * 1.25   (ccusage/LiteLLM 实测一致)
+#   cache_read_input_tokens     = input_per_mtok * 0.10
+# 未知模型：先尝试剥离 -YYYYMMDD 日期后缀再查；仍找不到则按 default_model 兜底。
+
+default_model: claude-sonnet-4-6
+
+models:
+  # Opus 系列：$5 / $25 per Mtok
+  claude-opus-4-7:
+    input_per_mtok:  5.00
+    output_per_mtok: 25.00
+  claude-opus-4-6:
+    input_per_mtok:  5.00
+    output_per_mtok: 25.00
+  claude-opus-4-5:
+    input_per_mtok:  5.00
+    output_per_mtok: 25.00
+  claude-opus-4-1:
+    input_per_mtok:  15.00
+    output_per_mtok: 75.00
+
+  # Sonnet 系列：$3 / $15 per Mtok
+  claude-sonnet-4-6:
+    input_per_mtok:  3.00
+    output_per_mtok: 15.00
+  claude-sonnet-4-5:
+    input_per_mtok:  3.00
+    output_per_mtok: 15.00
+
+  # Haiku 系列：$1 / $5 per Mtok
+  claude-haiku-4-5:
+    input_per_mtok:  1.00
+    output_per_mtok: 5.00

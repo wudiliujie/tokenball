@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TokenBall Panel</title>
+<style>
+  :root {
+    --bg: #0f1419;
+    --fg: #d4d8dd;
+    --muted: #8a93a0;
+    --panel: #161c23;
+    --border: #232b35;
+    --accent: #6cb4ff;
+    --green: #4caf50;
+    --yellow: #ffc107;
+    --red: #f44336;
+    --error: #c0392b;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--fg);
+    font: 14px/1.45 -apple-system, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  header {
+    padding: 14px 20px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  }
+  header h1 {
+    margin: 0; font-size: 16px; font-weight: 600; letter-spacing: 0.4px;
+  }
+  header .meta { color: var(--muted); font-size: 12px; }
+  header .auth-row {
+    margin-left: auto; display: flex; align-items: center; gap: 6px;
+  }
+  header input[type=password] {
+    background: var(--panel); color: var(--fg);
+    border: 1px solid var(--border); border-radius: 4px;
+    padding: 4px 8px; font: inherit; width: 180px;
+  }
+  header button {
+    background: var(--panel); color: var(--fg);
+    border: 1px solid var(--border); border-radius: 4px;
+    padding: 4px 10px; cursor: pointer; font: inherit;
+  }
+  header button:hover { border-color: var(--accent); }
+  main { padding: 20px; display: grid; gap: 20px; max-width: 1100px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 6px; padding: 18px;
+  }
+  .card h2 {
+    margin: 0 0 12px; font-size: 13px; font-weight: 600;
+    color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px;
+  }
+  .today-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px; }
+  .stat .label { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .stat .value { font-size: 28px; font-weight: 600; }
+  .stat .value.cost { color: var(--accent); }
+  #today-models { margin-top: 16px; }
+  #error-banner {
+    display: none; background: var(--error); color: #fff;
+    padding: 8px 14px; border-radius: 4px; margin-bottom: 12px; font-size: 13px;
+  }
+  svg { display: block; width: 100%; height: auto; }
+  .axis text { fill: var(--muted); font-size: 10px; }
+  .axis line, .axis path { stroke: var(--border); }
+  .bar { fill: var(--accent); }
+  .bar:hover { fill: #9ed1ff; }
+  .line { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+  .point { fill: var(--accent); stroke: var(--bg); stroke-width: 1.5; cursor: pointer; }
+  .tip {
+    position: fixed; pointer-events: none;
+    background: #000; color: #fff; padding: 4px 8px; border-radius: 3px;
+    font-size: 12px; opacity: 0; transition: opacity 0.1s;
+    border: 1px solid var(--border); white-space: nowrap;
+  }
+  footer { color: var(--muted); font-size: 11px; padding: 0 20px 20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TokenBall</h1>
+  <span class="meta" id="refresh-meta">Last refresh: --</span>
+  <div class="auth-row">
+    <input type="password" id="token-input" placeholder="X-TokenBall-Auth (optional)" />
+    <button id="token-save" type="button">Save</button>
+  </div>
+</header>
+<main>
+  <div id="error-banner"></div>
+
+  <section class="card">
+    <h2>Today</h2>
+    <div class="today-row">
+      <div class="stat"><div class="label">Date</div><div class="value" id="today-date">--</div></div>
+      <div class="stat"><div class="label">Total Cost (USD)</div><div class="value cost" id="today-cost">$--</div></div>
+      <div class="stat"><div class="label">Total Tokens</div><div class="value" id="today-tokens">--</div></div>
+      <div class="stat"><div class="label">Model Count</div><div class="value" id="today-mcount">--</div></div>
+    </div>
+    <div id="today-models">
+      <h2 style="margin-top:18px">By Model (today)</h2>
+      <svg id="model-chart" viewBox="0 0 600 220" preserveAspectRatio="none"></svg>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Last 7 Days (USD)</h2>
+    <svg id="trend-chart" viewBox="0 0 600 240" preserveAspectRatio="none"></svg>
+  </section>
+</main>
+<footer>tokenball-server panel - polls /api/usage every 60s.</footer>
+<div class="tip" id="tip"></div>
+
+<script>
+(function () {
+  const REFRESH_MS = 60000;
+  const TOKEN_KEY = "tokenball.auth_token";
+  let lastSuccess = null;
+  let warned401 = false;
+
+  const $ = (id) => document.getElementById(id);
+  const tip = $("tip");
+  const banner = $("error-banner");
+  const tokenInput = $("token-input");
+  $("token-save").addEventListener("click", () => {
+    const v = tokenInput.value.trim();
+    if (v) localStorage.setItem(TOKEN_KEY, v); else localStorage.removeItem(TOKEN_KEY);
+    warned401 = false;
+    refreshAll();
+  });
+  const saved = localStorage.getItem(TOKEN_KEY) || "";
+  tokenInput.value = saved;
+
+  function authHeaders() {
+    const t = localStorage.getItem(TOKEN_KEY);
+    return t ? { "X-TokenBall-Auth": t } : {};
+  }
+  async function api(path) {
+    const r = await fetch(path, { headers: authHeaders(), cache: "no-store" });
+    if (r.status === 401) {
+      if (!warned401) { warned401 = true; alert("401 from " + path + ": set the auth token at the top right and try again."); }
+      throw new Error("unauthorized");
+    }
+    if (!r.ok) throw new Error(path + " HTTP " + r.status);
+    return r.json();
+  }
+  function fmtMoney(v) { return "$" + (v == null ? "0.00" : Number(v).toFixed(2)); }
+  function fmtInt(v) { return (v == null ? 0 : Number(v)).toLocaleString(); }
+  function showError(msg) {
+    banner.style.display = "block";
+    banner.textContent = "Refresh failed: " + msg + " (showing last successful data)";
+  }
+  function clearError() { banner.style.display = "none"; banner.textContent = ""; }
+  function showTip(e, txt) {
+    tip.textContent = txt;
+    tip.style.left = (e.clientX + 10) + "px";
+    tip.style.top = (e.clientY + 10) + "px";
+    tip.style.opacity = 1;
+  }
+  function hideTip() { tip.style.opacity = 0; }
+
+  function renderToday(today) {
+    $("today-date").textContent = today.date || "--";
+    $("today-cost").textContent = fmtMoney(today.total_cost_usd);
+    $("today-tokens").textContent = fmtInt(today.total_tokens);
+    const models = today.by_model || {};
+    const names = Object.keys(models);
+    $("today-mcount").textContent = names.length;
+    drawModelChart(names.map((n) => ({ name: n, cost: models[n].cost_usd || 0 })));
+  }
+
+  function drawModelChart(rows) {
+    const svg = $("model-chart");
+    svg.innerHTML = "";
+    if (!rows.length) {
+      svg.appendChild(svgText(300, 110, "No data", { fill: "var(--muted)", "text-anchor": "middle" }));
+      return;
+    }
+    const W = 600, H = 220, padL = 50, padR = 12, padT = 12, padB = 50;
+    const innerW = W - padL - padR, innerH = H - padT - padB;
+    const max = Math.max.apply(null, rows.map((r) => r.cost)) || 1;
+    const bw = innerW / rows.length;
+    rows.forEach((r, i) => {
+      const h = (r.cost / max) * innerH;
+      const x = padL + i * bw + bw * 0.15;
+      const y = padT + innerH - h;
+      const rect = svgEl("rect", { x, y, width: bw * 0.7, height: h, class: "bar" });
+      rect.addEventListener("mousemove", (e) => showTip(e, r.name + "  " + fmtMoney(r.cost)));
+      rect.addEventListener("mouseleave", hideTip);
+      svg.appendChild(rect);
+      const tx = padL + i * bw + bw / 2;
+      const label = (r.name || "").replace("claude-", "");
+      svg.appendChild(svgText(tx, H - padB + 14, label, { "text-anchor": "middle", fill: "var(--muted)", "font-size": 10 }));
+    });
+    drawAxis(svg, padL, padT, innerW, innerH, max);
+  }
+
+  function drawAxis(svg, x0, y0, w, h, max) {
+    const ticks = 4;
+    for (let i = 0; i <= ticks; i++) {
+      const y = y0 + h - (i / ticks) * h;
+      svg.appendChild(svgEl("line", { x1: x0, x2: x0 + w, y1: y, y2: y, stroke: "var(--border)", "stroke-dasharray": "2,3" }));
+      const v = (max * i / ticks);
+      svg.appendChild(svgText(x0 - 6, y + 3, "$" + v.toFixed(v < 10 ? 2 : 0), { "text-anchor": "end", fill: "var(--muted)", "font-size": 10 }));
+    }
+  }
+
+  function drawTrend(rows) {
+    const svg = $("trend-chart");
+    svg.innerHTML = "";
+    const W = 600, H = 240, padL = 50, padR = 12, padT = 12, padB = 40;
+    const innerW = W - padL - padR, innerH = H - padT - padB;
+    const max = Math.max.apply(null, rows.map((r) => r.cost).concat([0.01]));
+    const stepX = innerW / Math.max(rows.length - 1, 1);
+    const points = rows.map((r, i) => ({ x: padL + i * stepX, y: padT + innerH - (r.cost / max) * innerH, r }));
+    drawAxis(svg, padL, padT, innerW, innerH, max);
+    if (rows.length > 1) {
+      // SVG line path: M first; L for each subsequent point. Single-pass build.
+      const d = points.map((p, i) => (i === 0 ? "M" : "L") + p.x.toFixed(1) + " " + p.y.toFixed(1)).join(" ");
+      svg.appendChild(svgEl("path", { d, class: "line" }));
+    }
+    points.forEach((p) => {
+      const c = svgEl("circle", { cx: p.x, cy: p.y, r: 4, class: "point" });
+      c.addEventListener("mousemove", (e) => showTip(e, p.r.date + "  " + fmtMoney(p.r.cost)));
+      c.addEventListener("mouseleave", hideTip);
+      svg.appendChild(c);
+      svg.appendChild(svgText(p.x, H - padB + 14, p.r.date.slice(5), { "text-anchor": "middle", fill: "var(--muted)", "font-size": 10 }));
+    });
+  }
+
+  function svgEl(tag, attrs) {
+    const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+  function svgText(x, y, text, attrs) {
+    const e = svgEl("text", Object.assign({ x, y }, attrs || {}));
+    e.textContent = text;
+    return e;
+  }
+
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function ymd(d) { return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
+  function lastNDates(n) {
+    const out = []; const today = new Date();
+    for (let i = n - 1; i >= 0; i--) {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
+      out.push(ymd(d));
+    }
+    return out;
+  }
+
+  async function refreshAll() {
+    try {
+      const today = await api("/api/usage/today");
+      const dates = lastNDates(7);
+      const summaries = await Promise.all(dates.map(async (d) => {
+        try {
+          const s = await api("/api/usage/summary?date=" + d);
+          return { date: d, cost: s.total_cost_usd || 0 };
+        } catch (e) { return { date: d, cost: 0 }; }
+      }));
+      renderToday(today);
+      drawTrend(summaries);
+      lastSuccess = new Date();
+      $("refresh-meta").textContent = "Last refresh: " + lastSuccess.toLocaleTimeString();
+      clearError();
+    } catch (e) {
+      showError(e.message || String(e));
+      if (lastSuccess) {
+        $("refresh-meta").textContent = "Last refresh: " + lastSuccess.toLocaleTimeString() + " (stale)";
+      }
+    }
+  }
+
+  refreshAll();
+  setInterval(refreshAll, REFRESH_MS);
+})();
+</script>
+</body>
+</html>
